@@ -1,8 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
-
-const JOBS_DIR = path.join(process.cwd(), "engine", "jobs");
-const CONFIG_FILE = path.join(process.cwd(), "engine", "config.json");
+import {
+  checkIssue,
+  countVisits,
+  fail,
+  findJobFolder,
+  JOBS_DIR,
+  load,
+  loadConfig,
+} from "./shared.mjs";
 
 // From each phase, where a job can go next.
 const TRANSITIONS = {
@@ -40,29 +46,10 @@ const REQUIRED_REPORTS = {
   "review -> build": { name: "review", firstLine: "VERDICT: CHANGES" },
 };
 
-const fail = (message) => {
-  console.error(`job: ${message}`);
-  process.exit(1);
-};
-
-// Stops the program if the issue is not a number like 12.
-const checkIssue = (issue) => {
-  const isNumber = /^[1-9]\d*$/.test(issue);
-  if (!isNumber) fail("the issue must be a number");
-};
-
 // Stops the program if the slug is missing or is not like add-done-field.
 const checkSlug = (slug = "") => {
   const isValid = /^[a-z0-9-]+$/.test(slug);
   if (!isValid) fail("the slug must be like add-done-field");
-};
-
-// Returns the folder name of the job, like "12-add-done-field".
-// If there is no job for that issue, it returns undefined.
-const findJobFolder = (issue) => {
-  fs.mkdirSync(JOBS_DIR, { recursive: true });
-  const folders = fs.readdirSync(JOBS_DIR);
-  return folders.find((folder) => folder.startsWith(`${issue}-`));
 };
 
 // Writes to a temporary file first, so job.json is never left half written.
@@ -95,17 +82,6 @@ const init = (issue, slug) => {
   console.log(`job ${issue} created in phase intake`);
 };
 
-// Reads the job of an issue. Also returns its folder, needed to save it later.
-const load = (issue) => {
-  checkIssue(issue);
-  const folder = findJobFolder(issue);
-  if (!folder) fail(`issue ${issue} has no job`);
-
-  const dir = path.join(JOBS_DIR, folder);
-  const text = fs.readFileSync(path.join(dir, "job.json"), "utf8");
-  return { dir, job: JSON.parse(text) };
-};
-
 // Returns the phases a job can move to right now.
 const getNextPhases = (job) => {
   if (FINAL_PHASES.includes(job.phase)) return [];
@@ -122,11 +98,6 @@ const status = (issue) => {
   console.log(`phase: ${job.phase}`);
   // Final phases, like merged, have no next phase.
   console.log(`next:  ${nextPhases || "none"}`);
-};
-
-// Counts how many times a job has entered a phase.
-const countVisits = (job, phase) => {
-  return job.history.filter((move) => move.to === phase).length;
 };
 
 // Stops the program if the report needed for this move is missing or wrong.
@@ -148,12 +119,6 @@ const checkReport = (dir, job, nextPhase) => {
   if (isWrong) fail(`${fileName} must start with "${required.firstLine}"`);
 };
 
-// Reads the settings of the project.
-const loadConfig = () => {
-  if (!fs.existsSync(CONFIG_FILE)) fail("engine/config.json is missing");
-  return JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8"));
-};
-
 // Counts how many times a job has gone from one phase to another.
 // It starts again from zero each time the job leaves one of the reset phases.
 const countMoves = (job, from, to, resetPhases) => {
@@ -168,6 +133,12 @@ const countMoves = (job, from, to, resetPhases) => {
 const checkLimits = (job, nextPhase) => {
   if (nextPhase !== "build") return;
   const { limits } = loadConfig();
+
+  // Without this, a missing limit would mean endless attempts.
+  const hasLimits =
+    Number.isInteger(limits?.gateFixes) &&
+    Number.isInteger(limits?.reviewRounds);
+  if (!hasLimits) fail("engine/config.json needs gateFixes and reviewRounds");
 
   if (job.phase === "gate") {
     const resetPhases = ["awaiting-approval", "review", "needs-human"];
