@@ -60,11 +60,14 @@ Write each one exactly like this, without bold, because a script reads it:
     - CA-1 [auto]: subtract(5, 3) returns 2.
     - CA-2 [manual]: the button is easy to see on a phone.
 
+- Write only the list in this section, with no other text.
 - There is always at least one.
 - Each one checks one thing and says the expected result.
 - Use `[auto]` when a test can check it. Use `[manual]` only when a
   person has to look.
 - In a new version, keep the numbers of the criteria that do not change.
+- Each `[auto]` one needs its own test in a test file. Do not write
+  criteria like "npm test passes": a script always checks that.
 
 ## Limits
 

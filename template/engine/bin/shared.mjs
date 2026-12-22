@@ -59,6 +59,31 @@ export const readReport = (dir, fileName) => {
   return { text, firstLine };
 };
 
+// Finds a line like "RISK: low" in the spec and returns "low".
+export const readField = (spec, name) => {
+  // trim also removes the invisible mark (BOM) some Windows editors add.
+  const lines = spec.trim().split("\n");
+  const line = lines.find((l) => l.startsWith(`${name}:`));
+  if (!line) fail(`the spec has no ${name}`);
+  return line.replace(`${name}:`, "").trim();
+};
+
+// Returns the reviewers the spec asks for, like ["ux", "security"].
+export const getSpecReviewers = (spec) => {
+  const names = readField(spec, "REVIEWERS").split(",");
+  // REVIEWERS can be empty, so the empty names are removed.
+  return names.map((name) => name.trim()).filter((name) => name !== "");
+};
+
+// Returns the criteria of the spec, one per line. It takes every line of their
+// section, so job.mjs can reject the badly written ones. A line that starts
+// with a space continues the previous one.
+export const getCriteria = (spec) => {
+  const [, section = ""] = spec.split("## Acceptance criteria");
+  const [criteria] = section.split("\n## ");
+  return criteria.split("\n").filter((line) => /^\S/.test(line));
+};
+
 // Runs a git command and returns the lines it prints.
 export const runGit = (args) => {
   // Without quotePath=false, git writes names with accents in a strange way.

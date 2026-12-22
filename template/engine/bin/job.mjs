@@ -5,9 +5,12 @@ import {
   countVisits,
   fail,
   findJobFolder,
+  getCriteria,
+  getSpecReviewers,
   JOBS_DIR,
   load,
   loadConfig,
+  readField,
   readReport,
 } from "./shared.mjs";
 
@@ -46,6 +49,9 @@ const REQUIRED_REPORTS = {
   "review -> pr-ready": { name: "review", firstLine: "VERDICT: PASS" },
   "review -> build": { name: "review", firstLine: "VERDICT: CHANGES" },
 };
+
+// How each criterion of the spec must be written.
+const CRITERION = /^- CA-\d+ \[(auto|manual)\]: \S/;
 
 // Stops the program if the slug is missing or is not like add-done-field.
 const checkSlug = (slug = "") => {
@@ -120,6 +126,30 @@ const checkReport = (dir, job, nextPhase) => {
   if (isWrong) fail(`${fileName} must start with "${required.firstLine}"`);
 };
 
+// Stops the program if the spec is badly written, so Jose only reads specs
+// that the next scripts can use.
+const checkSpec = (dir, job) => {
+  const { text } = readReport(dir, `spec-${countVisits(job, "spec")}.md`);
+
+  const risk = readField(text, "RISK");
+  const isRisk = ["low", "medium", "high"].includes(risk);
+  if (!isRisk) fail("RISK must be low, medium or high");
+
+  const { reviewers } = loadConfig();
+  const unknown = getSpecReviewers(text).find((name) => !reviewers[name]);
+  if (unknown) fail(`reviewer "${unknown}" is not in config.json`);
+
+  const criteria = getCriteria(text);
+  if (criteria.length === 0) fail("the spec has no acceptance criteria");
+  const wrong = criteria.find((line) => !CRITERION.test(line));
+  if (wrong) fail(`write it like "- CA-1 [auto]: ...", not "${wrong.trim()}"`);
+
+  // Two criteria with the same number would need only one test.
+  const ids = criteria.map((line) => line.match(/CA-\d+/)[0]);
+  const repeated = ids.find((id, index) => ids.indexOf(id) !== index);
+  if (repeated) fail(`${repeated} is repeated`);
+};
+
 // Counts how many times a job has gone from one phase to another.
 // It starts again from zero each time the job leaves one of the reset phases.
 const countMoves = (job, from, to, resetPhases) => {
@@ -168,6 +198,7 @@ const advance = (issue, nextPhase, reason) => {
   if (needsReason && !reason) fail(`${nextPhase} needs a reason`);
 
   checkReport(dir, job, nextPhase);
+  if (nextPhase === "awaiting-approval") checkSpec(dir, job);
   checkLimits(job, nextPhase);
 
   // Going from approval to build means Jose approved the current spec.

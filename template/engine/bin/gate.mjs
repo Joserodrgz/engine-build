@@ -6,6 +6,7 @@ import {
   fail,
   getBase,
   getChangedFiles,
+  getCriteria,
   getUncommitted,
   load,
   matchesPattern,
@@ -58,17 +59,6 @@ const syncWithBase = (base) => {
   fail(`cannot merge ${base}, use needs-human`);
 };
 
-// Each criterion of the spec must say [auto] or [manual]. If not, nobody would
-// notice that it has no test. The builder cannot fix the spec, so we stop here.
-const checkTags = (dir, job) => {
-  const { text } = readReport(dir, `spec-${job.approvedSpec}.md`);
-  const ids = text.match(/CA-\d+/g) || [];
-  const untagged = ids.find((id) => {
-    return !text.includes(`${id} [auto]`) && !text.includes(`${id} [manual]`);
-  });
-  if (untagged) fail(`${untagged} needs [auto] or [manual] in the spec, use needs-human`);
-};
-
 // Each [auto] criterion of the spec needs a line in the build report, like
 // "CA-1: src/sum.test.mjs > sums two numbers", and that file must exist.
 const checkCriteria = (dir, job) => {
@@ -76,7 +66,8 @@ const checkCriteria = (dir, job) => {
   const build = readReport(dir, `build-${countVisits(job, "build")}.md`);
   const buildLines = build.text.split("\n");
 
-  const criteria = [...spec.text.matchAll(/(CA-\d+) \[auto\]/g)].map((m) => m[1]);
+  const autoLines = getCriteria(spec.text).filter((line) => line.includes("[auto]"));
+  const criteria = autoLines.map((line) => line.match(/CA-\d+/)[0]);
   const missing = criteria.filter((id) => {
     const line = buildLines.find((l) => l.startsWith(`${id}:`));
     if (!line) return true;
@@ -102,8 +93,6 @@ const checkCommand = (name, command) => {
 const [issue] = process.argv.slice(2);
 const { dir, job } = load(issue);
 if (job.phase !== "gate") fail("the job must be in phase gate");
-
-checkTags(dir, job);
 
 const base = getBase(job);
 const [before] = runGit(["rev-parse", "HEAD"]);

@@ -51,9 +51,16 @@ DIR=engine/jobs/1-demo
 node $JOB init 1 demo
 echo "DECISION: accept" > $DIR/intake-1.md
 node $JOB advance 1 spec
-printf 'RISK: low\nREVIEWERS: code, ux\n' > $DIR/spec-1.md
+cat > $DIR/spec-1.md <<'SPEC'
+RISK: low
+REVIEWERS: ux
+
+## Acceptance criteria
+
+- CA-1 [auto]: sum(1, 2) returns 3.
+SPEC
 node $JOB advance 1 awaiting-approval
 node $JOB advance 1 build
-echo "STATUS: DONE" > $DIR/build-1.md
+printf 'STATUS: DONE\nCA-1: src/sum.test.mjs > sums two numbers\n' > $DIR/build-1.md
 node $JOB advance 1 gate
 echo "sandbox ready in $SANDBOX"

@@ -5,20 +5,13 @@ import {
   fail,
   getBase,
   getChangedFiles,
+  getSpecReviewers,
   getUncommitted,
   load,
   loadConfig,
   matchesPattern,
+  readField,
 } from "./shared.mjs";
-
-// Finds a line like "RISK: low" in the spec and returns "low".
-const readField = (text, name) => {
-  // trim also removes the invisible mark (BOM) some Windows editors add.
-  const lines = text.trim().split("\n");
-  const line = lines.find((l) => l.startsWith(`${name}:`));
-  if (!line) fail(`the spec has no ${name}`);
-  return line.replace(`${name}:`, "").trim();
-};
 
 // Stops the program if there are changes without commit: reviewers would not
 // see them.
@@ -63,16 +56,10 @@ checkAllCommitted();
 const files = getChangedFiles(getBase(job));
 const round = countVisits(job, "review");
 
-// REVIEWERS can be empty, so the empty names are removed.
-const specReviewers = readField(spec, "REVIEWERS")
-  .split(",")
-  .map((name) => name.trim())
-  .filter((name) => name !== "");
-
 // A Set removes the repeated names.
 const names = new Set([
   "code",
-  ...specReviewers,
+  ...getSpecReviewers(spec),
   ...getReviewersByFiles(config.reviewers, files),
   ...getPreviousReviewers(dir, round),
 ]);
