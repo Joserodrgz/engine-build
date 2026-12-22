@@ -9,6 +9,7 @@ import {
   getUncommitted,
   load,
   matchesPattern,
+  readReport,
   runGit,
 } from "./shared.mjs";
 
@@ -45,6 +46,35 @@ const checkScripts = (base) => {
   return { name: "package.json scripts", ok: changed.length === 0, detail: changed.join("\n") };
 };
 
+// Runs a git command and says if it worked.
+const tryGit = (...args) => spawnSync("git", args, { stdio: "ignore" }).status === 0;
+
+// Brings the latest develop into this branch, so we test what will be merged.
+const syncWithBase = (base) => {
+  if (!tryGit("fetch", "origin")) fail("git fetch failed");
+  if (tryGit("merge", "--no-edit", base)) return;
+
+  tryGit("merge", "--abort");
+  fail(`cannot merge ${base}, use needs-human`);
+};
+
+// Each [auto] criterion of the spec needs a line in the build report, like
+// "CA-1: src/sum.test.mjs > sums two numbers", and that file must exist.
+const checkCriteria = (dir, job) => {
+  const spec = readReport(dir, `spec-${job.approvedSpec}.md`);
+  const build = readReport(dir, `build-${countVisits(job, "build")}.md`);
+  const buildLines = build.text.split("\n");
+
+  const criteria = [...spec.text.matchAll(/(CA-\d+) \[auto\]/g)].map((m) => m[1]);
+  const missing = criteria.filter((id) => {
+    const line = buildLines.find((l) => l.startsWith(`${id}:`));
+    if (!line) return true;
+    const testFile = line.replace(`${id}:`, "").split(">")[0].trim();
+    return testFile === "" || !fs.existsSync(testFile);
+  });
+  return { name: "criteria", ok: missing.length === 0, detail: missing.join("\n") };
+};
+
 // Runs a command of the project, like "npm test". It passes if it exits with 0.
 const checkCommand = (name, command) => {
   const result = spawnSync(command, {
@@ -65,6 +95,8 @@ if (job.phase !== "gate") fail("the job must be in phase gate");
 // The config comes from the base branch, not from this folder.
 // This way the builder cannot change the rules that judge its work.
 const base = getBase(job);
+// With changes without commit we cannot merge, and checkCommits will fail.
+if (getUncommitted().length === 0) syncWithBase(base);
 const { commands, protectedPaths } = readJsonFrom(base, "engine/config.json");
 if (!commands?.test) fail(`the config in ${base} needs a test command`);
 if (!protectedPaths) fail(`the config in ${base} needs protectedPaths`);
@@ -73,6 +105,7 @@ const checks = [
   checkCommits(),
   checkProtectedPaths(base, protectedPaths),
   checkScripts(base),
+  checkCriteria(dir, job),
 ];
 for (const [name, command] of Object.entries(commands)) {
   // install already ran when the worktree was created.
