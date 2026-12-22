@@ -1,7 +1,15 @@
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { countVisits, fail, load, loadConfig } from "./shared.mjs";
+import {
+  countVisits,
+  fail,
+  getBase,
+  getChangedFiles,
+  getUncommitted,
+  load,
+  loadConfig,
+  matchesPattern,
+} from "./shared.mjs";
 
 // Finds a line like "RISK: low" in the spec and returns "low".
 const readField = (text, name) => {
@@ -12,29 +20,11 @@ const readField = (text, name) => {
   return line.replace(`${name}:`, "").trim();
 };
 
-// Runs a git command and returns the lines it prints.
-const runGit = (args) => {
-  // Without quotePath=false, git writes names with accents in a strange way.
-  const allArgs = ["-c", "core.quotePath=false", ...args];
-  const output = execFileSync("git", allArgs, { encoding: "utf8" });
-  return output.split("\n").filter((line) => line !== "");
-};
-
 // Stops the program if there are changes without commit: reviewers would not
-// see them. The reports in engine/jobs do not count.
+// see them.
 const checkAllCommitted = () => {
-  const args = ["status", "--porcelain", "--", ".", ":(exclude)engine/jobs"];
-  const changes = runGit(args);
+  const changes = getUncommitted();
   if (changes.length > 0) fail(`commit these first:\n${changes.join("\n")}`);
-};
-
-// Returns the files changed by this branch, like ["src/auth/login.jsx"].
-const getChangedFiles = (baseBranch) => {
-  const base = `origin/${baseBranch}`;
-  const found = runGit(["branch", "--remotes", "--list", base]);
-  if (found.length === 0) fail(`${base} does not exist, try git fetch`);
-
-  return runGit(["diff", "--name-only", `${base}...HEAD`]);
 };
 
 // Returns the reviewers whose paths match some changed file.
@@ -42,7 +32,7 @@ const getReviewersByFiles = (reviewers, files) => {
   return Object.keys(reviewers).filter((name) => {
     const paths = reviewers[name].paths || [];
     return files.some((file) => {
-      return paths.some((pattern) => path.posix.matchesGlob(file, pattern));
+      return paths.some((pattern) => matchesPattern(file, pattern));
     });
   });
 };
@@ -70,7 +60,7 @@ const config = loadConfig();
 const spec = fs.readFileSync(path.join(dir, `spec-${job.approvedSpec}.md`), "utf8");
 const risk = readField(spec, "RISK");
 checkAllCommitted();
-const files = getChangedFiles(config.baseBranch);
+const files = getChangedFiles(getBase(job));
 const round = countVisits(job, "review");
 
 // REVIEWERS can be empty, so the empty names are removed.

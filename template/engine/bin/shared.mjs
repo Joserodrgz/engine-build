@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -56,4 +57,39 @@ export const readReport = (dir, fileName) => {
 
   const firstLine = text.split("\n")[0].trim();
   return { text, firstLine };
+};
+
+// Runs a git command and returns the lines it prints.
+export const runGit = (args) => {
+  // Without quotePath=false, git writes names with accents in a strange way.
+  const allArgs = ["-c", "core.quotePath=false", ...args];
+  const output = execFileSync("git", allArgs, { encoding: "utf8" });
+  return output.split("\n").filter((line) => line !== "");
+};
+
+// Returns the changes without commit. The reports in engine/jobs do not count.
+export const getUncommitted = () => {
+  return runGit(["status", "--porcelain", "--", ".", ":(exclude)engine/jobs"]);
+};
+
+// Returns the branch the job started from, like "origin/develop".
+// It comes from job.json, because the builder could change the config.
+export const getBase = (job) => {
+  const base = `origin/${job.baseBranch}`;
+  const found = runGit(["branch", "--remotes", "--list", base]);
+  if (found.length === 0) fail(`${base} does not exist, try git fetch`);
+  return base;
+};
+
+// Says if a file matches a pattern like ".claude/**", also if it is hidden.
+export const matchesPattern = (file, pattern) => {
+  // matchesGlob skips the names that start with a dot, so we change that dot.
+  const showHidden = (text) => text.replace(/(^|\/)\./g, "$1_dot_");
+  return path.posix.matchesGlob(showHidden(file), showHidden(pattern));
+};
+
+// Returns the files changed by this branch, like ["src/auth/login.jsx"].
+export const getChangedFiles = (base) => {
+  // Without --no-renames, a moved file only shows its new name.
+  return runGit(["diff", "--name-only", "--no-renames", `${base}...HEAD`]);
 };

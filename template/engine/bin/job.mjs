@@ -69,10 +69,15 @@ const init = (issue, slug) => {
   if (findJobFolder(issue)) fail(`issue ${issue} already has a job`);
   checkSlug(slug);
 
+  // Saved now, before the builder can change it in the config.
+  const { baseBranch } = loadConfig();
+  if (!baseBranch) fail("engine/config.json needs baseBranch");
+
   const now = new Date().toISOString();
   const job = {
     issue: Number(issue),
     slug: slug,
+    baseBranch: baseBranch,
     phase: "intake",
     history: [{ to: "intake", at: now }],
   };
