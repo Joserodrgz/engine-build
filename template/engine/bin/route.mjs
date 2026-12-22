@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  checkBranch,
   countVisits,
   fail,
   getBase,
@@ -11,6 +12,7 @@ import {
   loadConfig,
   matchesPattern,
   readField,
+  runGit,
 } from "./shared.mjs";
 
 // Stops the program if there are changes without commit: reviewers would not
@@ -48,13 +50,19 @@ const getModel = (reviewer, risk) => {
 const [issue] = process.argv.slice(2);
 const { dir, job } = load(issue);
 if (job.phase !== "review") fail("the job must be in phase review");
+checkBranch(dir);
 
 const config = loadConfig();
 const spec = fs.readFileSync(path.join(dir, `spec-${job.approvedSpec}.md`), "utf8");
 const risk = readField(spec, "RISK");
 checkAllCommitted();
-const files = getChangedFiles(getBase(job));
+const base = getBase(job);
+const files = getChangedFiles(base);
 const round = countVisits(job, "review");
+
+// Reviewers have no terminal, so they read the changes from this file.
+const diff = runGit(["diff", `${base}...HEAD`]).join("\n");
+fs.writeFileSync(path.join(dir, `diff-${round}.diff`), diff + "\n");
 
 // A Set removes the repeated names.
 const names = new Set([

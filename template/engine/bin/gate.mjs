@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  checkBranch,
   countVisits,
   fail,
   getBase,
@@ -93,6 +94,7 @@ const checkCommand = (name, command) => {
 const [issue] = process.argv.slice(2);
 const { dir, job } = load(issue);
 if (job.phase !== "gate") fail("the job must be in phase gate");
+checkBranch(dir);
 
 const base = getBase(job);
 const [before] = runGit(["rev-parse", "HEAD"]);

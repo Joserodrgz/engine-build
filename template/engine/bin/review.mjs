@@ -18,6 +18,12 @@ const reports = names.map((name) => {
   const report = readReport(dir, fileName);
   const isValid = VERDICTS.includes(report.firstLine);
   if (!isValid) fail(`${fileName} must start with ${VERDICTS.join(" or ")}`);
+
+  // CHANGES needs a blocking finding, and a blocking finding needs CHANGES.
+  const isBlocking = /^\W*Severity\W*blocking/im.test(report.text);
+  const asksChanges = report.firstLine === "VERDICT: CHANGES";
+  if (isBlocking !== asksChanges) fail(`${fileName}: verdict and findings disagree`);
+
   return { name, ...report };
 });
 

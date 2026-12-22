@@ -88,13 +88,24 @@ export const getCriteria = (spec) => {
 export const runGit = (args) => {
   // Without quotePath=false, git writes names with accents in a strange way.
   const allArgs = ["-c", "core.quotePath=false", ...args];
-  const output = execFileSync("git", allArgs, { encoding: "utf8" });
+  const output = execFileSync("git", allArgs, {
+    encoding: "utf8",
+    maxBuffer: 50 * 1024 * 1024,
+  });
   return output.split("\n").filter((line) => line !== "");
 };
 
 // Returns the changes without commit. The reports in engine/jobs do not count.
 export const getUncommitted = () => {
   return runGit(["status", "--porcelain", "--", ".", ":(exclude)engine/jobs"]);
+};
+
+// Stops the program if we are not in the branch of the job. The branch of
+// 2-subtract ends in "/2-subtract", like "feature/2-subtract".
+export const checkBranch = (dir) => {
+  const folder = path.basename(dir);
+  const [branch = "no branch"] = runGit(["branch", "--show-current"]);
+  if (!branch.endsWith(`/${folder}`)) fail(`this is ${branch}, not the branch of ${folder}`);
 };
 
 // Returns the branch the job started from, like "origin/develop".
