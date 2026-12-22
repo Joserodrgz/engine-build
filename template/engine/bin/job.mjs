@@ -8,6 +8,7 @@ import {
   JOBS_DIR,
   load,
   loadConfig,
+  readReport,
 } from "./shared.mjs";
 
 // From each phase, where a job can go next.
@@ -108,13 +109,8 @@ const checkReport = (dir, job, nextPhase) => {
   // The second time in build needs build-2.md, so an old report never counts.
   const visit = countVisits(job, job.phase);
   const fileName = `${required.name}-${visit}.md`;
-  const file = path.join(dir, fileName);
-  if (!fs.existsSync(file)) fail(`${fileName} is missing`);
+  const { firstLine } = readReport(dir, fileName);
 
-  const text = fs.readFileSync(file, "utf8").trim();
-  if (!text) fail(`${fileName} is empty`);
-
-  const firstLine = text.split("\n")[0].trim();
   const isWrong = required.firstLine && firstLine !== required.firstLine;
   if (isWrong) fail(`${fileName} must start with "${required.firstLine}"`);
 };

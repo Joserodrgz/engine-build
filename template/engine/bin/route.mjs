@@ -12,14 +12,29 @@ const readField = (text, name) => {
   return line.replace(`${name}:`, "").trim();
 };
 
+// Runs a git command and returns the lines it prints.
+const runGit = (args) => {
+  // Without quotePath=false, git writes names with accents in a strange way.
+  const allArgs = ["-c", "core.quotePath=false", ...args];
+  const output = execFileSync("git", allArgs, { encoding: "utf8" });
+  return output.split("\n").filter((line) => line !== "");
+};
+
+// Stops the program if there are changes without commit: reviewers would not
+// see them. The reports in engine/jobs do not count.
+const checkAllCommitted = () => {
+  const args = ["status", "--porcelain", "--", ".", ":(exclude)engine/jobs"];
+  const changes = runGit(args);
+  if (changes.length > 0) fail(`commit these first:\n${changes.join("\n")}`);
+};
+
 // Returns the files changed by this branch, like ["src/auth/login.jsx"].
 const getChangedFiles = (baseBranch) => {
-  // Without quotePath=false, git writes names with accents in a strange way.
-  const args = ["-c", "core.quotePath=false", "diff", "--name-only"];
-  const output = execFileSync("git", [...args, `origin/${baseBranch}...HEAD`], {
-    encoding: "utf8",
-  });
-  return output.split("\n").filter((file) => file !== "");
+  const base = `origin/${baseBranch}`;
+  const found = runGit(["branch", "--remotes", "--list", base]);
+  if (found.length === 0) fail(`${base} does not exist, try git fetch`);
+
+  return runGit(["diff", "--name-only", `${base}...HEAD`]);
 };
 
 // Returns the reviewers whose paths match some changed file.
@@ -54,6 +69,7 @@ if (job.phase !== "review") fail("the job must be in phase review");
 const config = loadConfig();
 const spec = fs.readFileSync(path.join(dir, `spec-${job.approvedSpec}.md`), "utf8");
 const risk = readField(spec, "RISK");
+checkAllCommitted();
 const files = getChangedFiles(config.baseBranch);
 const round = countVisits(job, "review");
 

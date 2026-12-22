@@ -45,3 +45,15 @@ export const loadConfig = () => {
 export const countVisits = (job, phase) => {
   return job.history.filter((move) => move.to === phase).length;
 };
+
+// Reads a report. Stops the program if it is missing or empty.
+export const readReport = (dir, fileName) => {
+  const file = path.join(dir, fileName);
+  if (!fs.existsSync(file)) fail(`${fileName} is missing`);
+
+  const text = fs.readFileSync(file, "utf8").trim();
+  if (!text) fail(`${fileName} is empty`);
+
+  const firstLine = text.split("\n")[0].trim();
+  return { text, firstLine };
+};
