@@ -58,6 +58,17 @@ const syncWithBase = (base) => {
   fail(`cannot merge ${base}, use needs-human`);
 };
 
+// Each criterion of the spec must say [auto] or [manual]. If not, nobody would
+// notice that it has no test. The builder cannot fix the spec, so we stop here.
+const checkTags = (dir, job) => {
+  const { text } = readReport(dir, `spec-${job.approvedSpec}.md`);
+  const ids = text.match(/CA-\d+/g) || [];
+  const untagged = ids.find((id) => {
+    return !text.includes(`${id} [auto]`) && !text.includes(`${id} [manual]`);
+  });
+  if (untagged) fail(`${untagged} needs [auto] or [manual] in the spec, use needs-human`);
+};
+
 // Each [auto] criterion of the spec needs a line in the build report, like
 // "CA-1: src/sum.test.mjs > sums two numbers", and that file must exist.
 const checkCriteria = (dir, job) => {
@@ -92,11 +103,15 @@ const [issue] = process.argv.slice(2);
 const { dir, job } = load(issue);
 if (job.phase !== "gate") fail("the job must be in phase gate");
 
-// The config comes from the base branch, not from this folder.
-// This way the builder cannot change the rules that judge its work.
+checkTags(dir, job);
+
 const base = getBase(job);
+const [before] = runGit(["rev-parse", "HEAD"]);
 // With changes without commit we cannot merge, and checkCommits will fail.
 if (getUncommitted().length === 0) syncWithBase(base);
+
+// The config comes from the base branch, not from this folder.
+// This way the builder cannot change the rules that judge its work.
 const { commands, protectedPaths } = readJsonFrom(base, "engine/config.json");
 if (!commands?.test) fail(`the config in ${base} needs a test command`);
 if (!protectedPaths) fail(`the config in ${base} needs protectedPaths`);
@@ -107,9 +122,16 @@ const checks = [
   checkScripts(base),
   checkCriteria(dir, job),
 ];
-for (const [name, command] of Object.entries(commands)) {
-  // install already ran when the worktree was created.
-  if (name !== "install") checks.push(checkCommand(name, command));
+
+// install already ran when the worktree was created. It only runs again if
+// develop brought other dependencies.
+const { install, ...otherCommands } = commands;
+const packageFiles = ["package.json", "package-lock.json"];
+const changed = runGit(["diff", "--name-only", before, "HEAD", "--", ...packageFiles]);
+if (install && changed.length > 0) checks.push(checkCommand("install", install));
+
+for (const [name, command] of Object.entries(otherCommands)) {
+  checks.push(checkCommand(name, command));
 }
 
 const failed = checks.filter((check) => !check.ok);
