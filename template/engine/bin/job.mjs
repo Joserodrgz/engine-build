@@ -22,6 +22,23 @@ const TRANSITIONS = {
 // A job in one of these phases is finished.
 const FINAL_PHASES = ["merged", "rejected", "cancelled"];
 
+// The report each move needs, and how its first line must be.
+// Moves that are not here need no report.
+const REQUIRED_REPORTS = {
+  "intake -> spec": { name: "intake", firstLine: "DECISION: accept" },
+  "intake -> needs-info": { name: "intake", firstLine: "DECISION: needs-info" },
+  "intake -> rejected": { name: "intake", firstLine: "DECISION: reject" },
+  "needs-info -> intake": { name: "answer" },
+  "spec -> awaiting-approval": { name: "spec" },
+  "awaiting-approval -> spec": { name: "spec-feedback" },
+  "build -> gate": { name: "build", firstLine: "STATUS: DONE" },
+  "build -> spec": { name: "build", firstLine: "STATUS: BLOCKED" },
+  "gate -> review": { name: "gate", firstLine: "VERDICT: PASS" },
+  "gate -> build": { name: "gate", firstLine: "VERDICT: FAIL" },
+  "review -> pr-ready": { name: "review", firstLine: "VERDICT: PASS" },
+  "review -> build": { name: "review", firstLine: "VERDICT: FAIL" },
+};
+
 const fail = (message) => {
   console.error(`job: ${message}`);
   process.exit(1);
@@ -106,6 +123,30 @@ const status = (issue) => {
   console.log(`next:  ${nextPhases || "none"}`);
 };
 
+// Counts how many times a job has entered a phase.
+const countVisits = (job, phase) => {
+  return job.history.filter((move) => move.to === phase).length;
+};
+
+// Stops the program if the report needed for this move is missing or wrong.
+const checkReport = (dir, job, nextPhase) => {
+  const required = REQUIRED_REPORTS[`${job.phase} -> ${nextPhase}`];
+  if (!required) return;
+
+  // The second time in build needs build-2.md, so an old report never counts.
+  const visit = countVisits(job, job.phase);
+  const fileName = `${required.name}-${visit}.md`;
+  const file = path.join(dir, fileName);
+  if (!fs.existsSync(file)) fail(`${fileName} is missing`);
+
+  const text = fs.readFileSync(file, "utf8").trim();
+  if (!text) fail(`${fileName} is empty`);
+
+  const firstLine = text.split("\n")[0].trim();
+  const isWrong = required.firstLine && firstLine !== required.firstLine;
+  if (isWrong) fail(`${fileName} must start with "${required.firstLine}"`);
+};
+
 // Moves a job to another phase, only if the table allows it.
 const advance = (issue, nextPhase, reason) => {
   const { dir, job } = load(issue);
@@ -116,6 +157,13 @@ const advance = (issue, nextPhase, reason) => {
 
   const needsReason = ["needs-human", "cancelled"].includes(nextPhase);
   if (needsReason && !reason) fail(`${nextPhase} needs a reason`);
+
+  checkReport(dir, job, nextPhase);
+
+  // Going from approval to build means Jose approved the current spec.
+  if (currentPhase === "awaiting-approval" && nextPhase === "build") {
+    job.approvedSpec = countVisits(job, "spec");
+  }
 
   // Remember where to come back. In any other phase it is not needed.
   job.resumeTo = null;
