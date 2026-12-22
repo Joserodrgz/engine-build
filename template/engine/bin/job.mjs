@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const JOBS_DIR = path.join(process.cwd(), "engine", "jobs");
+const CONFIG_FILE = path.join(process.cwd(), "engine", "config.json");
 
 // From each phase, where a job can go next.
 const TRANSITIONS = {
@@ -36,7 +37,7 @@ const REQUIRED_REPORTS = {
   "gate -> review": { name: "gate", firstLine: "VERDICT: PASS" },
   "gate -> build": { name: "gate", firstLine: "VERDICT: FAIL" },
   "review -> pr-ready": { name: "review", firstLine: "VERDICT: PASS" },
-  "review -> build": { name: "review", firstLine: "VERDICT: FAIL" },
+  "review -> build": { name: "review", firstLine: "VERDICT: CHANGES" },
 };
 
 const fail = (message) => {
@@ -147,6 +148,42 @@ const checkReport = (dir, job, nextPhase) => {
   if (isWrong) fail(`${fileName} must start with "${required.firstLine}"`);
 };
 
+// Reads the settings of the project.
+const loadConfig = () => {
+  if (!fs.existsSync(CONFIG_FILE)) fail("engine/config.json is missing");
+  return JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8"));
+};
+
+// Counts how many times a job has gone from one phase to another.
+// It starts again from zero each time the job leaves one of the reset phases.
+const countMoves = (job, from, to, resetPhases) => {
+  const lastReset = job.history.findLastIndex((move) => {
+    return resetPhases.includes(move.from);
+  });
+  const recentMoves = job.history.slice(lastReset + 1);
+  return recentMoves.filter((m) => m.from === from && m.to === to).length;
+};
+
+// Stops the program if the builder has no attempts left.
+const checkLimits = (job, nextPhase) => {
+  if (nextPhase !== "build") return;
+  const { limits } = loadConfig();
+
+  if (job.phase === "gate") {
+    const resetPhases = ["awaiting-approval", "review", "needs-human"];
+    const fixes = countMoves(job, "gate", "build", resetPhases);
+    if (fixes >= limits.gateFixes) fail("no gate fixes left, use needs-human");
+  }
+
+  if (job.phase === "review") {
+    const resetPhases = ["awaiting-approval", "needs-human"];
+    const fixes = countMoves(job, "review", "build", resetPhases);
+    // The current round also counts: with 2 rounds, only 1 fix is possible.
+    const rounds = fixes + 1;
+    if (rounds >= limits.reviewRounds) fail("no review rounds left, use needs-human");
+  }
+};
+
 // Moves a job to another phase, only if the table allows it.
 const advance = (issue, nextPhase, reason) => {
   const { dir, job } = load(issue);
@@ -159,6 +196,7 @@ const advance = (issue, nextPhase, reason) => {
   if (needsReason && !reason) fail(`${nextPhase} needs a reason`);
 
   checkReport(dir, job, nextPhase);
+  checkLimits(job, nextPhase);
 
   // Going from approval to build means Jose approved the current spec.
   if (currentPhase === "awaiting-approval" && nextPhase === "build") {
