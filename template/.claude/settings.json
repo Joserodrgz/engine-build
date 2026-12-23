@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "WorktreeCreate": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/engine/bin/worktree-create.mjs\""
+          }
+        ]
+      }
+    ]
+  }
+}
