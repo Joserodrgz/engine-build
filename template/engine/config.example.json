@@ -1,0 +1,52 @@
+{
+    "baseBranch": "develop",
+    "commands": {
+        "install": "npm ci",
+        "test": "npm test",
+        "lint": "npm run lint"
+    },
+    "limits": {
+        "gateFixes": 2,
+        "reviewRounds": 2
+    },
+    "reviewers": {
+        "code": {
+            "model": {
+                "low": "haiku",
+                "medium": "sonnet",
+                "high": "sonnet"
+            }
+        },
+        "security": {
+            "model": "opus",
+            "paths": [
+                "**/auth/**"
+            ]
+        },
+        "ui": {
+            "model": "haiku",
+            "paths": [
+                "**/*.css",
+                "**/*.jsx"
+            ]
+        },
+        "ux": {
+            "model": "sonnet"
+        },
+        "accessibility": {
+            "model": "sonnet",
+            "paths": [
+                "**/*.jsx"
+            ]
+        },
+        "performance": {
+            "model": "sonnet"
+        }
+    },
+    "protectedPaths": [
+        "engine/config.json",
+        "engine/bin/**",
+        ".claude/**"
+    ],
+    "autoMerge": "never"
+}
